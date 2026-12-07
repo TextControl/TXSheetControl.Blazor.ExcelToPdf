@@ -1,0 +1,76 @@
+@page "/"
+@using TXTextControl.TXSheetControl.Blazor
+@using TXTextControl.TXSheetControl.Server
+@using System.Text.Json
+@inject HttpClient Http
+@inject IJSRuntime JS
+<main><header><div><p class="eyebrow">BLAZOR WEBASSEMBLY · TX SHEET CONTROL</p><h1>Excel to PDF, entirely in your browser</h1><p class="intro">A4 landscape · 12 mm margins · one page wide</p></div><span class="badge">.NET 10</span></header><section class="actions"><button @onclick="LoadAsync" disabled="@(control is null || busy)">Load sample XLSX</button><button @onclick="ExportAsync" disabled="@(control is null || busy)">Download PDF</button></section><p class="status" role="status">@status</p>@if(options is not null){<TXSheetControl Options="options" Height="590" Ready="OnReadyAsync" Error="OnError" />}</main>
+@code {
+    SheetControlOptions? options;
+    
+    BlazorSheetControl? control;
+    
+    string status = "Starting spreadsheet…";
+    
+    bool busy;
+    
+    protected override async Task OnInitializedAsync()
+    {
+        options = new()
+        {
+            License = await Http.GetStringAsync("tx-sheet-control-license.txt"),
+            Theme = "light",
+            Locale = "en-US",
+            Rows = 100,
+            Columns = 20,
+            Ribbon = new RibbonOptions
+            {
+                Layout = "compact"
+            }
+        };
+    }
+    
+    void OnError(SheetControlErrorEventArgs error)
+    {
+        status = error.Message;
+        busy = false;
+    }
+    
+    async Task RunAsync(Func<Task> action)
+    {
+        busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception error)
+        {
+            status = error.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+    
+    async Task OnReadyAsync(BlazorSheetControl editor)
+    {
+        control = editor;
+        await LoadAsync();
+    }
+    
+    Task LoadAsync() => RunAsync(async () =>
+    {
+        var result = await control!.LoadAsync(await Http.GetByteArrayAsync("sales-report.xlsx"), StreamType.SpreadsheetML);
+        status = $"XLSX loaded · {result.Warnings.Length} import warnings · Ready to export";
+    });
+    
+    Task ExportAsync() => RunAsync(async () =>
+    {
+        var sheet = await control!.Workbook.Sheets.AtAsync(0);
+        await sheet.Print.ConfigureAsync(new { page = new { size = "A4", orientation = "landscape" }, margins = new { unit = "mm", left = 12, right = 12, top = 15, bottom = 15 }, area = "A1:F10", gridlines = false, fitToPage = true, fitToWidth = 1, fitToHeight = 0, footer = new { center = "Page &P of &N" } });
+        var bytes = await control.SaveAsync(StreamType.PDF, new SaveOptions { Pdf = new PdfOptions { Sheet = sheet, Locale = "en-US", TimeZone = "UTC", Title = "December sales report", HeaderRows = 4 } });
+        await JS.InvokeVoidAsync("downloadBytes", "sales-report.pdf", "application/pdf", bytes);
+        status = $"PDF generated in WebAssembly · {bytes.Length:N0} bytes · No workbook upload";
+    });
+}

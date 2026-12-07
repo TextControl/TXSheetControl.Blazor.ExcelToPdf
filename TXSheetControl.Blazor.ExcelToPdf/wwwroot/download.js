@@ -1,0 +1,1 @@
+window.downloadBytes=(name,mime,bytes)=>{const url=URL.createObjectURL(new Blob([bytes],{type:mime}));const link=Object.assign(document.createElement('a'),{href:url,download:name});link.click();setTimeout(()=>URL.revokeObjectURL(url),5000);};
